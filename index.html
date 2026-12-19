@@ -171,6 +171,8 @@ pre.msg{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);b
 .lh{font-size:13px;color:var(--mute);font-weight:600}
 .line .amt{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
 .lines{display:grid;gap:8px}
+.aibox{background:var(--card);border-radius:12px;padding:14px;display:grid;gap:10px;margin-top:12px;border:1px solid var(--line)}
+.aibox textarea{min-height:70px}
 .qp{margin-top:12px}.qp summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center;color:var(--act)}.qp .chip{font-weight:400}
 .x{min-height:44px;width:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;font-size:20px;line-height:1}
 @media(max-width:640px){.lh{display:none}.line{grid-template-columns:1fr 1fr 44px;background:var(--card);padding:10px;border-radius:10px}.line .d{grid-column:1/-1}.line .amt{grid-column:1/3;text-align:left}}
@@ -261,6 +263,15 @@ const badge=st=>`<span class="st ${st}">${STL[st]}</span>`;
 const cname=id=>(clients.get(id)||{}).name||'No client';
 function nextRNo(){let m=0;for(const v of invoices.values()){const n=parseInt((String(v.receiptNo||'').match(/(\d+)\s*$/)||[])[1]||0,10);if(n>m)m=n}return'REC-'+String(m+1).padStart(4,'0')}
 const allR=()=>[...invoices.values()].filter(v=>!isQ(v)&&v.receiptNo).map(v=>({v,c:calc(v)})).filter(x=>x.c.st==='paid').sort((a,b)=>(b.v.receiptDate||'').localeCompare(a.v.receiptDate||'')||String(b.v.receiptNo).localeCompare(String(a.v.receiptNo)));
+async function askAI(task,prompt,data){
+  if(mode!=='cloud'||!sb)throw new Error('Sign in to use AI');
+  const{data:d,error}=await sb.functions.invoke('ai',{body:{task,prompt,data}});
+  if(error){let m=error.message;try{m=(await error.context.json()).error||m}catch(e){}throw new Error(m)}
+  return String(d&&d.text||'').trim();
+}
+const msgFor=(v,t)=>(ui.aiText&&ui.aiText[v.id+'|'+t])||message(v,t);
+const aiBtns=(v,t)=>`<button class="btn" data-act="ai-msg" data-t="${t}">Rewrite with AI</button>${ui.aiText&&ui.aiText[v.id+'|'+t]?`<button class="btn ghost" data-act="ai-msg-reset" data-t="${t}">Use original</button>`:''}`;
+async function busy(btn,label,fn){const old=btn.textContent;btn.disabled=true;btn.textContent=label;try{return await fn()}catch(e){toast(e.message||'AI is unavailable right now')}finally{btn.disabled=false;btn.textContent=old}}
 const lastPay=v=>(v.payments||[]).slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'')).pop();
 function nextQNo(){let m=0;for(const v of invoices.values()){if(!isQ(v))continue;const n=parseInt((String(v.number||'').match(/(\d+)\s*$/)||[])[1]||0,10);if(n>m)m=n}return'QUO-'+String(m+1).padStart(4,'0')}
 function nextNo(){let m=0;for(const v of invoices.values()){if(isQ(v))continue;const n=parseInt((String(v.number||'').match(/(\d+)\s*$/)||[])[1]||0,10);if(n>m)m=n}return(S.prefix||'')+String(m+1).padStart(4,'0')}
@@ -388,6 +399,8 @@ function vOverview(){
   </div>
   <h2>Needs attention</h2>
   ${att.length?`<div class="rows">${att.map(x=>`<button class="rowc" data-act="open-inv" data-id="${esc(x.v.id)}"><span><b>${esc(cname(x.v.clientId))}</b><span class="mute">${esc(x.v.number)} · due ${fd(x.v.due)}</span></span>${badge(x.c.st)}<span class="r"><b>${money(x.c.bal)}</b></span></button>`).join('')}</div>`:`<div class="empty">Nothing overdue or due this week.</div>`}
+  <h2>Ask AI about your business</h2>
+  <div class="aibox" style="max-width:820px"><div class="inline"><input id="ai-q" placeholder="e.g. Who owes me money? How much did Lady Hochoy pay this year?" aria-label="Question for AI"><button class="btn dark" data-act="ai-ask">Ask</button></div><p id="ai-a" class="mute" style="margin:0;white-space:pre-wrap"></p><small class="mute">Uses client names, amounts and dates only — never phone numbers or emails.</small></div>
   <h2>Money received, last 6 months</h2>
   <div class="bars">${months.map((m,i)=>`<div class="barrow ${i===5?'now':''}"><span>${m.l}</span><div class="t"><div class="f" style="width:${(m.v/mx*100).toFixed(1)}%"></div></div><span class="v">${money(m.v)}</span></div>`).join('')}</div>`;
 }
@@ -491,7 +504,7 @@ function vInvoice(){
   if(isQ(v))return vQuote(v);
   const c=calc(v),cl=clients.get(v.clientId)||{};
   const type=ui.msg||defMsg(c);
-  const text=message(v,type);
+  const __T=type,text=msgFor(v,__T);
   const num=waNum(cl.phone);
   const wa=`https://wa.me/${num}?text=${encodeURIComponent(text)}`;
   const subj={invoice:`Invoice ${v.number}`,reminder:`Reminder: invoice ${v.number}`,receipt:`Payment received — invoice ${v.number}`}[type]+(S.bizName?' from '+S.bizName:'');
@@ -518,7 +531,7 @@ function vInvoice(){
         <div class="btns">
           <a class="btn wa" href="${esc(wa)}" target="_blank" rel="noopener" data-act="sent">WhatsApp</a>
           <a class="btn" href="${esc(mail)}" data-act="sent">Email</a>
-          <button class="btn" data-act="copy-msg">Copy message</button>
+          <button class="btn" data-act="copy-msg">Copy message</button>${aiBtns(v,__T)}
           <button class="btn" data-act="pdf">${navigator.canShare?'Share PDF':'Download PDF'}</button>
         </div>
         <p class="to">To: ${cl.phone?'WhatsApp '+esc(cl.phone):'no phone saved'}${cl.email?' · '+esc(cl.email):' · no email saved'}</p>
@@ -534,7 +547,7 @@ function vInvoice(){
 
 function vQuote(v){
   const c=calc(v),cl=clients.get(v.clientId)||{},qs=qstat(v);
-  const text=message(v,'quote');
+  const __T='quote',text=msgFor(v,__T);
   const wa=`https://wa.me/${waNum(cl.phone)}?text=${encodeURIComponent(text)}`;
   const mail=`mailto:${encodeURIComponent(cl.email||'')}?subject=${encodeURIComponent(`Quotation ${v.number}`+(S.bizName?' from '+S.bizName:''))}&body=${encodeURIComponent(text)}`;
   const inv=v.convertedTo&&invoices.get(v.convertedTo);
@@ -555,7 +568,7 @@ function vQuote(v){
         <div class="btns">
           <a class="btn wa" href="${esc(wa)}" target="_blank" rel="noopener" data-act="sent">WhatsApp</a>
           <a class="btn" href="${esc(mail)}" data-act="sent">Email</a>
-          <button class="btn" data-act="copy-msg">Copy message</button>
+          <button class="btn" data-act="copy-msg">Copy message</button>${aiBtns(v,__T)}
           <button class="btn" data-act="pdf">${navigator.canShare?'Share PDF':'Download PDF'}</button>
         </div>
         <p class="to">To: ${cl.phone?'WhatsApp '+esc(cl.phone):'no phone saved'}${cl.email?' · '+esc(cl.email):' · no email saved'}</p>
@@ -588,7 +601,7 @@ function vReceipts(){
 function vReceipt(){
   const v=invoices.get(ui.inv);if(!v||!v.receiptNo)return vReceipts();
   const c=calc(v),cl=clients.get(v.clientId)||{};
-  const text=message(v,'receipt');
+  const __T='receipt',text=msgFor(v,__T);
   const wa=`https://wa.me/${waNum(cl.phone)}?text=${encodeURIComponent(text)}`;
   const mail=`mailto:${encodeURIComponent(cl.email||'')}?subject=${encodeURIComponent(`Receipt ${v.receiptNo} — invoice ${v.number}`+(S.bizName?' from '+S.bizName:''))}&body=${encodeURIComponent(text)}`;
   const lp=lastPay(v)||{};
@@ -608,7 +621,7 @@ function vReceipt(){
         <div class="btns">
           <a class="btn wa" href="${esc(wa)}" target="_blank" rel="noopener" data-act="r-sent">WhatsApp</a>
           <a class="btn" href="${esc(mail)}" data-act="r-sent">Email</a>
-          <button class="btn" data-act="copy-msg">Copy message</button>
+          <button class="btn" data-act="copy-msg">Copy message</button>${aiBtns(v,__T)}
           <button class="btn" data-act="pdf-r">${navigator.canShare?'Share PDF':'Download PDF'}</button>
         </div>
         <p class="to">To: ${cl.phone?'WhatsApp '+esc(cl.phone):'no phone saved'}${cl.email?' · '+esc(cl.email):' · no email saved'}</p>
@@ -634,6 +647,7 @@ function vEdit(){
       <div class="lh"><span>Description</span><span>Qty</span><span>Price</span><span class="r">Amount</span><span></span></div>
       <div class="lines" id="lines"></div>
       <button type="button" class="btn" style="margin-top:10px" data-act="add-line">+ Add line</button>
+      <div class="aibox"><label>Describe the job <small>— AI turns your notes into the lines above</small><textarea id="ai-notes" placeholder="e.g. serviced 5 computers at 500 each, fixed printer software twice at 100, gmail storage 200"></textarea></label><button type="button" class="btn dark" data-act="ai-items">Fill items with AI</button></div>
       <datalist id="svc">${svcList().map(s=>`<option value="${esc(s)}">`).join('')}</datalist>
       <details class="qp"><summary>Quick add a service</summary><div class="chips" style="margin:10px 0 0">${svcList().map((s,i)=>`<button type="button" class="chip" data-act="qp" data-i="${i}">${esc(s)}</button>`).join('')}</div></details>
     </div>
@@ -874,7 +888,7 @@ document.addEventListener('click',async e=>{
     return confirmBox('Remove payment?',`${money(p.amount)} received ${fd(p.date)} will be removed from ${cur.number}.`,'Remove',async()=>{const o=JSON.parse(JSON.stringify(cur));o.payments=o.payments.filter(x=>x.id!==p.id);await put('invoices',o);render()})}
   if(a==='mark-sent'&&cur){const o={...cur,sentAt:today()};await put('invoices',o);render();return}
   if(a==='sent'&&cur){if(!cur.sentAt){const o={...cur,sentAt:today()};setTimeout(async()=>{await put('invoices',o);render()},600)}return}
-  if(a==='copy-msg'&&cur){const txt=message(cur,isQ(cur)?'quote':(ui.msg||defMsg(calc(cur))));try{await navigator.clipboard.writeText(txt);toast('Message copied — paste it into WhatsApp or email')}catch(err){toast('Copy was blocked — select the message text and copy it')}return}
+  if(a==='copy-msg'&&cur){const txt=msgFor(cur,ui.view==='receipt'?'receipt':isQ(cur)?'quote':(ui.msg||defMsg(calc(cur))));try{await navigator.clipboard.writeText(txt);toast('Message copied — paste it into WhatsApp or email')}catch(err){toast('Copy was blocked — select the message text and copy it')}return}
   if(a==='pdf'&&cur)return makePdf(cur);
   if(a==='pdf-r'&&cur)return makePdf(cur,true);
   if(a==='open-receipt')return go('receipt',{inv:id,msg:'receipt'});
@@ -890,6 +904,26 @@ document.addEventListener('click',async e=>{
   if(a==='add-line'){ui.draft.items.push({d:'',q:1,p:''});renderLines();const ins=document.querySelectorAll('#lines .d');ins[ins.length-1]?.focus();return}
   if(a==='qp'){const s=svcList()[+t.dataset.i];const it=ui.draft.items;const last=it[it.length-1];if(last&&!String(last.d).trim()&&!+last.p)last.d=s;else it.push({d:s,q:1,p:''});renderLines();const ps=document.querySelectorAll('#lines [data-k=p]');ps[ps.length-1]?.focus();toast('Added — enter the price');return}
   if(a==='rm-line'){ui.draft.items.splice(+t.dataset.i,1);if(!ui.draft.items.length)ui.draft.items.push({d:'',q:1,p:''});return renderLines()}
+  if(a==='ai-items'&&ui.draft){const notes=($('#ai-notes')||{}).value||'';if(!notes.trim()){toast('Describe the job first');return}
+    return busy(t,'Thinking…',async()=>{
+      const txt=await askAI('items',`Services list: ${svcList().join('; ')}\nCurrency: ${(S.currency||'TTD').toUpperCase()}\nJob notes: ${notes}`);
+      let items=[];try{items=(JSON.parse(txt.replace(/^```(json)?|```$/g,'')).items||[])}catch(e){throw new Error('AI gave an answer I could not read — try rewording')}
+      items=items.filter(i=>i&&String(i.d||'').trim()).map(i=>({d:String(i.d).trim(),q:+i.q||1,p:r2(i.p)}));
+      if(!items.length)throw new Error('AI found no items in those notes');
+      const it=ui.draft.items;while(it.length&&!String(it[it.length-1].d).trim()&&!+it[it.length-1].p)it.pop();
+      it.push(...items);renderLines();$('#ai-notes').value='';
+      toast(`Added ${items.length} line${items.length===1?'':'s'} — check the prices`);
+    })}
+  if(a==='ai-msg'&&cur){const tp=t.dataset.t;const orig=message(cur,tp);
+    return busy(t,'Rewriting…',async()=>{
+      const out=await askAI('write',`Rewrite this message to my client so it sounds warm and professional. Keep it about the same length. Keep every fact exactly. Do NOT add anything that is not in the original — no payment methods, no attachments, no new promises, no names. Start with the same greeting and sign off as "${S.bizName||'Thank you'}".\n\nOriginal message:\n${orig}`);
+      if(!out)throw new Error('AI returned nothing — try again');
+      ui.aiText=ui.aiText||{};ui.aiText[cur.id+'|'+tp]=out;render();toast('Rewritten — check it before sending');
+    })}
+  if(a==='ai-msg-reset'&&cur){if(ui.aiText)delete ui.aiText[cur.id+'|'+t.dataset.t];return render()}
+  if(a==='ai-ask'){const q=($('#ai-q')||{}).value||'';if(!q.trim()){toast('Type a question first');return}
+    const data={today:today(),currency:(S.currency||'TTD').toUpperCase(),records:[...invoices.values()].map(v=>{const c=calc(v);return{kind:isQ(v)?'quote':'invoice',number:v.number,client:cname(v.clientId),date:v.issue,[isQ(v)?'validUntil':'due']:v.due,status:isQ(v)?QSTL[qstat(v)]:STL[c.st],total:c.total,paid:c.paid,balance:c.bal,receipt:v.receiptNo||null,items:(v.items||[]).map(i=>[i.d,i.q,i.p]),payments:(v.payments||[]).map(p=>[p.date,p.amount,p.method])}})};
+    return busy(t,'…',async()=>{const ans=await askAI('ask',q,data);$('#ai-a').textContent=ans||'No answer.';})}
   if(a==='export-inv')return exportInv();
   if(a==='export-pay')return exportPay();
   if(a==='backup')return backup();
@@ -916,7 +950,7 @@ document.addEventListener('submit',e=>{
     S.currency=(S.currency||'TTD').toUpperCase();
     putSettings().then(ok=>ok&&toast('Settings saved'));}
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#modal').innerHTML)closeModal()});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target&&e.target.id==='ai-q'){e.preventDefault();const b=document.querySelector('[data-act=ai-ask]');b&&b.click();return}if(e.key==='Escape'&&$('#modal').innerHTML)closeModal()});
 
 /* ---------- start ---------- */
 render();connect();
