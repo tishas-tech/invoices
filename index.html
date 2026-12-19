@@ -173,6 +173,13 @@ pre.msg{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);b
 .lines{display:grid;gap:8px}
 .aibox{background:var(--card);border-radius:12px;padding:14px;display:grid;gap:10px;margin-top:12px;border:1px solid var(--line)}
 .aibox textarea{min-height:70px}
+.btn.mic{min-width:44px;padding:0 12px}.btn.mic.rec,.talkmic.rec{background:var(--red);border-color:var(--red);color:#fff;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.6}}
+#talkfab[hidden]{display:none}
+#talkfab{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:40;background:var(--grad);color:#062626;border:0;box-shadow:0 6px 20px rgb(0 0 0/.25);border-radius:99px}
+.talkmic{width:88px;height:88px;border-radius:50%;border:0;background:var(--act);color:#fff;display:grid;place-items:center;margin:4px auto;cursor:pointer}
+.talkmic svg{width:38px;height:38px}
+.plan{background:var(--card);border-radius:10px;padding:12px;display:grid;gap:6px;font-size:15px}
 .qp{margin-top:12px}.qp summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center;color:var(--act)}.qp .chip{font-weight:400}
 .x{min-height:44px;width:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;font-size:20px;line-height:1}
 @media(max-width:640px){.lh{display:none}.line{grid-template-columns:1fr 1fr 44px;background:var(--card);padding:10px;border-radius:10px}.line .d{grid-column:1/-1}.line .amt{grid-column:1/3;text-align:left}}
@@ -188,6 +195,7 @@ pre.msg{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);b
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:10px;font-weight:600;z-index:60;max-width:90vw}
 #toast:empty{display:none}
 </style>
+<button id="talkfab" class="btn" data-act="talk" aria-label="Talk to AI" hidden><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg> Talk to AI</button>
 <div id="modal"></div>
 <div id="toast" role="status"></div>
 
@@ -272,6 +280,27 @@ async function askAI(task,prompt,data){
 const msgFor=(v,t)=>(ui.aiText&&ui.aiText[v.id+'|'+t])||message(v,t);
 const aiBtns=(v,t)=>`<button class="btn" data-act="ai-msg" data-t="${t}">Rewrite with AI</button>${ui.aiText&&ui.aiText[v.id+'|'+t]?`<button class="btn ghost" data-act="ai-msg-reset" data-t="${t}">Use original</button>`:''}`;
 async function busy(btn,label,fn){const old=btn.textContent;btn.disabled=true;btn.textContent=label;try{return await fn()}catch(e){toast(e.message||'AI is unavailable right now')}finally{btn.disabled=false;btn.textContent=old}}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let recog=null;
+function listen(input,btn,onDone){
+  if(!SR){toast('Voice input isn\'t available here — tap the box and use the microphone on your keyboard');input&&input.focus();return}
+  if(recog){try{recog.stop()}catch(e){}return}
+  const r=new SR();recog=r;r.lang=navigator.language||'en-US';r.interimResults=true;r.continuous=false;
+  const base=input.value?input.value.replace(/\s*$/,' '):'';let fin='';
+  btn&&btn.classList.add('rec');toast('Listening… speak now');
+  r.onresult=e=>{let tmp='';for(const res of e.results){if(res.isFinal)fin=res[0].transcript;else tmp=res[0].transcript}input.value=base+(fin||tmp);input.dispatchEvent(new Event('input',{bubbles:true}))};
+  r.onerror=e=>{toast(e.error==='not-allowed'?'Microphone blocked — allow it in your browser settings, or use the keyboard microphone':'Didn\'t catch that — try again')};
+  r.onend=()=>{recog=null;btn&&btn.classList.remove('rec');if(fin.trim()&&onDone)onDone()};
+  try{r.start()}catch(e){recog=null;btn&&btn.classList.remove('rec');toast('Could not start the microphone')}
+}
+function speak(text){try{if(!window.speechSynthesis||!text)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(String(text).replace(/TT\$/g,'TT dollars ').replace(/INV-0*/g,'invoice ').replace(/QUO-0*/g,'quote ').replace(/REC-0*/g,'receipt '));u.lang=navigator.language||'en-US';u.rate=1;speechSynthesis.speak(u)}catch(e){}}
+const micBtn=(forId,go)=>`<button type="button" class="btn mic" data-act="mic" data-for="${forId}" data-go="${go||''}" aria-label="Speak"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg></button>`;
+function applyPayment(v,amt,date,method,note){
+  const o=JSON.parse(JSON.stringify(v));o.payments=[...(o.payments||[]),{id:uid(),amount:r2(amt),date:date||today(),method:method||'Cash',note:note||''}];
+  if(!o.sentAt)o.sentAt=today();o.updated=Date.now();
+  let made=false;if(calc(o).bal<=0){if(!o.receiptNo){o.receiptNo=nextRNo();made=true}o.receiptDate=date||today()}
+  return{o,made};
+}
 const lastPay=v=>(v.payments||[]).slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'')).pop();
 function nextQNo(){let m=0;for(const v of invoices.values()){if(!isQ(v))continue;const n=parseInt((String(v.number||'').match(/(\d+)\s*$/)||[])[1]||0,10);if(n>m)m=n}return'QUO-'+String(m+1).padStart(4,'0')}
 function nextNo(){let m=0;for(const v of invoices.values()){if(isQ(v))continue;const n=parseInt((String(v.number||'').match(/(\d+)\s*$/)||[])[1]||0,10);if(n>m)m=n}return(S.prefix||'')+String(m+1).padStart(4,'0')}
@@ -400,7 +429,7 @@ function vOverview(){
   <h2>Needs attention</h2>
   ${att.length?`<div class="rows">${att.map(x=>`<button class="rowc" data-act="open-inv" data-id="${esc(x.v.id)}"><span><b>${esc(cname(x.v.clientId))}</b><span class="mute">${esc(x.v.number)} · due ${fd(x.v.due)}</span></span>${badge(x.c.st)}<span class="r"><b>${money(x.c.bal)}</b></span></button>`).join('')}</div>`:`<div class="empty">Nothing overdue or due this week.</div>`}
   <h2>Ask AI about your business</h2>
-  <div class="aibox" style="max-width:820px"><div class="inline"><input id="ai-q" placeholder="e.g. Who owes me money? How much did Lady Hochoy pay this year?" aria-label="Question for AI"><button class="btn dark" data-act="ai-ask">Ask</button></div><p id="ai-a" class="mute" style="margin:0;white-space:pre-wrap"></p><small class="mute">Uses client names, amounts and dates only — never phone numbers or emails.</small></div>
+  <div class="aibox" style="max-width:820px"><div class="inline"><input id="ai-q" placeholder="e.g. Who owes me money? How much did Lady Hochoy pay this year?" aria-label="Question for AI">${micBtn('ai-q','ai-ask')}<button class="btn dark" data-act="ai-ask">Ask</button></div><p id="ai-a" class="mute" style="margin:0;white-space:pre-wrap"></p><div><button class="btn sm" data-act="speak-a">Read answer aloud</button></div><small class="mute">Uses client names, amounts and dates only — never phone numbers or emails.</small></div>
   <h2>Money received, last 6 months</h2>
   <div class="bars">${months.map((m,i)=>`<div class="barrow ${i===5?'now':''}"><span>${m.l}</span><div class="t"><div class="f" style="width:${(m.v/mx*100).toFixed(1)}%"></div></div><span class="v">${money(m.v)}</span></div>`).join('')}</div>`;
 }
@@ -630,6 +659,51 @@ function vReceipt(){
     </div>
   </div>`;
 }
+function talkModal(){
+  modal(`<h3>Talk to AI</h3><p class="mute" style="margin:0">Say things like “Invoice Lady Hochoy for five computer services at 500 each”, “Lady Hochoy paid 2,750 by cheque”, “Quote Sister Sarah for a new router, 900” or “Who owes me money?”</p>
+  <button class="talkmic" data-act="talk-mic" aria-label="Tap and speak"><svg  viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg></button>
+  <textarea id="talk-text" placeholder="…or type here"></textarea>
+  <div class="btns"><button class="btn dark" data-act="talk-go">Go</button><button class="btn" data-act="close">Close</button></div>
+  <div id="talk-out"></div>`);
+}
+function findClient(name){const n=String(name||'').toLowerCase().trim();if(!n)return null;const cs=[...clients.values()];return cs.find(c=>c.name.toLowerCase()===n)||cs.find(c=>c.name.toLowerCase().includes(n)||n.includes(c.name.toLowerCase().split(/ — | \(/)[0]))||null}
+function findRec(plan){const num=String(plan.number||'').toUpperCase().replace(/\s+/g,'');let v=[...invoices.values()].find(x=>String(x.number).toUpperCase()===num);
+  if(!v&&plan.client){const c=findClient(plan.client);if(c){const list=[...invoices.values()].filter(x=>x.clientId===c.id&&!isQ(x)).sort((a,b)=>(b.created||0)-(a.created||0));v=(plan.action==='record_payment'?list.find(x=>calc(x).bal>0):null)||list[0]}}
+  return v||null}
+let PLAN=null;
+function showPlan(plan){
+  PLAN=plan;const out=$('#talk-out');if(!out)return;const a=plan.action;let html='';
+  if(a==='answer'){html=`<div class="plan"><b>Answer</b><div style="white-space:pre-wrap">${esc(plan.answer||plan.say||'')}</div></div>`;speak(plan.answer||plan.say);out.innerHTML=html;return}
+  if(a==='create_invoice'||a==='create_quote'){
+    const c=findClient(plan.client);const items=(plan.items||[]).filter(i=>i&&i.d).map(i=>({d:String(i.d),q:+i.q||1,p:r2(i.p)}));plan.items=items;
+    const sub=items.reduce((s,i)=>s+i.q*i.p,0)-r2(plan.discount||0);
+    html=`<div class="plan"><b>${a==='create_quote'?'New quote':'New invoice'} for ${esc(c?c.name:(plan.client||'?'))}${c?'':' <span class="st overdue">new client</span>'}</b>${items.map(i=>`<div class="kv"><span>${esc(i.d)} × ${i.q}</span><span>${money(i.q*i.p)}</span></div>`).join('')}${plan.discount?`<div class="kv"><span>Discount</span><span>-${money(plan.discount)}</span></div>`:''}<div class="kv"><b>Total</b><b>${money(sub)}</b></div>${items.some(i=>!i.p)?'<div class="mute">Some prices are 0 — you can edit them after.</div>':''}</div>`;
+    if(!items.length)html='<div class="plan">I didn\'t catch any items — try again with what you did and the price.</div>';
+  }else{
+    const v=findRec(plan);
+    if(!v){out.innerHTML='<div class="plan">I couldn\'t find that invoice — try saying the client or invoice number.</div>';speak('I could not find that invoice.');PLAN=null;return}
+    plan._id=v.id;const c=calc(v);
+    if(a==='record_payment'){const amt=+plan.amount>0?r2(plan.amount):c.bal;plan.amount=amt;html=`<div class="plan"><b>Record payment on ${esc(v.number)}</b><div>${esc(cname(v.clientId))}</div><div class="kv"><span>Amount</span><b>${money(amt)}</b></div><div class="kv"><span>Method</span><span>${esc(plan.method||'Cash')}</span></div><div class="kv"><span>Balance after</span><span>${money(c.bal-amt)}</span></div>${c.bal-amt<=0?'<div class="mute">This clears the invoice, so a receipt will be created.</div>':''}</div>`}
+    else if(a==='mark_sent')html=`<div class="plan"><b>Mark ${esc(v.number)} as sent</b><div>${esc(cname(v.clientId))} · ${money(c.total)}</div></div>`;
+    else if(a==='open'){out.innerHTML='';closeModal();go('invoice',{inv:v.id,msg:null});speak(plan.say);return}
+    else{out.innerHTML='<div class="plan">Sorry, I can\'t do that yet.</div>';return}
+  }
+  out.innerHTML=html+(PLAN&&html.includes('kv')||a==='mark_sent'?'<div class="btns" style="margin-top:8px"><button class="btn red" data-act="talk-confirm">Confirm</button><button class="btn" data-act="talk-cancel">Cancel</button></div>':'');
+  speak(plan.say);
+}
+async function runPlan(){
+  const p=PLAN;if(!p)return;PLAN=null;
+  if(p.action==='create_invoice'||p.action==='create_quote'){
+    let c=findClient(p.client);if(!c){c={id:uid(),name:String(p.client||'New client').trim(),phone:'',email:'',address:'',created:Date.now()};await put('clients',c)}
+    const d=p.action==='create_quote'?newQuote(c.id):newDraft(c.id);d.items=p.items;d.discount=r2(p.discount||0);delete d.isNew;d.updated=Date.now();
+    await put('invoices',d);closeModal();toast(`${d.number} created`);speak(`${d.number} created for ${c.name.split(/ — | \(/)[0]}.`);return go('invoice',{inv:d.id,msg:null});
+  }
+  const v=invoices.get(p._id);if(!v)return;
+  if(p.action==='record_payment'){const{o,made}=applyPayment(v,p.amount,today(),p.method||'Cash','');await put('invoices',o);closeModal();
+    if(calc(o).bal<=0){toast(made?`Paid in full — receipt ${o.receiptNo} created`:'Paid in full');speak(made?`Paid in full. Receipt ${o.receiptNo} is ready to send.`:'Paid in full.');return go('receipt',{inv:o.id,msg:'receipt'})}
+    toast('Payment recorded');speak('Payment recorded.');return go('invoice',{inv:o.id,msg:'receipt'})}
+  if(p.action==='mark_sent'){await put('invoices',{...v,sentAt:today()});closeModal();toast('Marked as sent');return go(isQ(v)?'invoice':'invoice',{inv:v.id})}
+}
 function newQuote(clientId){const d=newDraft(clientId);d.kind='quote';d.number=nextQNo();d.due=addDays(today(),30);return d}
 function newDraft(clientId){return{id:uid(),number:nextNo(),clientId:clientId||'',issue:today(),due:addDays(today(),+S.terms||14),items:[{d:'',q:1,p:''}],discount:0,taxRate:+S.taxRate||0,notes:'',payments:[],created:Date.now(),isNew:true}}
 function clientOpts(sel){const cs=[...clients.values()].sort((a,b)=>(a.name||'').localeCompare(b.name||''));return`<option value="">Choose a client…</option>${cs.map(c=>`<option value="${esc(c.id)}" ${c.id===sel?'selected':''}>${esc(c.name)}</option>`).join('')}`}
@@ -647,7 +721,7 @@ function vEdit(){
       <div class="lh"><span>Description</span><span>Qty</span><span>Price</span><span class="r">Amount</span><span></span></div>
       <div class="lines" id="lines"></div>
       <button type="button" class="btn" style="margin-top:10px" data-act="add-line">+ Add line</button>
-      <div class="aibox"><label>Describe the job <small>— AI turns your notes into the lines above</small><textarea id="ai-notes" placeholder="e.g. serviced 5 computers at 500 each, fixed printer software twice at 100, gmail storage 200"></textarea></label><button type="button" class="btn dark" data-act="ai-items">Fill items with AI</button></div>
+      <div class="aibox"><label>Describe the job <small>— AI turns your notes into the lines above</small><textarea id="ai-notes" placeholder="e.g. serviced 5 computers at 500 each, fixed printer software twice at 100, gmail storage 200"></textarea></label><div class="inline">${micBtn('ai-notes','ai-items')}<button type="button" class="btn dark" data-act="ai-items" style="flex:1">Fill items with AI</button></div></div>
       <datalist id="svc">${svcList().map(s=>`<option value="${esc(s)}">`).join('')}</datalist>
       <details class="qp"><summary>Quick add a service</summary><div class="chips" style="margin:10px 0 0">${svcList().map((s,i)=>`<button type="button" class="chip" data-act="qp" data-i="${i}">${esc(s)}</button>`).join('')}</div></details>
     </div>
@@ -727,9 +801,7 @@ function payModal(v){
   <label>Note <small>optional, e.g. reference number</small><input id="pm-note"></label>
   <div class="btns"><button type="submit" class="btn red">Save payment</button><button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
   $('#pf').onsubmit=async e=>{e.preventDefault();const amt=r2($('#pm-amt').value);if(!(amt>0)){toast('Enter an amount');return}
-    const o=JSON.parse(JSON.stringify(v));o.payments=[...(o.payments||[]),{id:uid(),amount:amt,date:$('#pm-date').value||today(),method:$('#pm-method').value,note:$('#pm-note').value.trim()}];
-    if(!o.sentAt)o.sentAt=today();o.updated=Date.now();
-    let made=false;if(calc(o).bal<=0&&!o.receiptNo){o.receiptNo=nextRNo();o.receiptDate=$('#pm-date').value||today();made=true}else if(calc(o).bal<=0&&o.receiptNo){o.receiptDate=$('#pm-date').value||today()}
+    const{o,made}=applyPayment(v,amt,$('#pm-date').value||today(),$('#pm-method').value,$('#pm-note').value.trim());
     closeModal();ui.msg='receipt';await put('invoices',o);
     if(calc(o).bal<=0){toast(made?`Paid in full — receipt ${o.receiptNo} created, ready to send`:'Paid in full');go('receipt',{inv:o.id,msg:'receipt'})}
     else{render();toast('Payment recorded — you can send a receipt now')}};
@@ -774,6 +846,7 @@ function render(){
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===tab));
   const m=$('#main');
   if(mode==='loading'){m.innerHTML='<p class="load">Loading your invoices…</p>';return}
+  const fab=$('#talkfab');if(fab)fab.hidden=!(mode==='cloud');
   if(mode==='login'){m.innerHTML=vLogin();return}
   m.innerHTML=(VIEWS[ui.view]||vOverview)();
   if(ui.view==='invoices')renderList();
@@ -923,7 +996,16 @@ document.addEventListener('click',async e=>{
   if(a==='ai-msg-reset'&&cur){if(ui.aiText)delete ui.aiText[cur.id+'|'+t.dataset.t];return render()}
   if(a==='ai-ask'){const q=($('#ai-q')||{}).value||'';if(!q.trim()){toast('Type a question first');return}
     const data={today:today(),currency:(S.currency||'TTD').toUpperCase(),records:[...invoices.values()].map(v=>{const c=calc(v);return{kind:isQ(v)?'quote':'invoice',number:v.number,client:cname(v.clientId),date:v.issue,[isQ(v)?'validUntil':'due']:v.due,status:isQ(v)?QSTL[qstat(v)]:STL[c.st],total:c.total,paid:c.paid,balance:c.bal,receipt:v.receiptNo||null,items:(v.items||[]).map(i=>[i.d,i.q,i.p]),payments:(v.payments||[]).map(p=>[p.date,p.amount,p.method])}})};
-    return busy(t,'…',async()=>{const ans=await askAI('ask',q,data);$('#ai-a').textContent=ans||'No answer.';})}
+    return busy(t,'…',async()=>{const ans=await askAI('ask',q,data);$('#ai-a').textContent=ans||'No answer.';if(ui.voice){ui.voice=false;speak(ans)}})}
+  if(a==='mic'){const inp=$('#'+t.dataset.for);const goAct=t.dataset.go;return listen(inp,t,()=>{if(goAct){const b=document.querySelector(`[data-act="${goAct}"]`);ui.voice=true;b&&b.click()}})}
+  if(a==='speak-a'){return speak(($('#ai-a')||{}).textContent)}
+  if(a==='talk'){if(mode!=='cloud'){toast('Sign in to use AI');return}return talkModal()}
+  if(a==='talk-mic'){const inp=$('#talk-text');return listen(inp,t,()=>{const b=document.querySelector('[data-act="talk-go"]');b&&b.click()})}
+  if(a==='talk-go'){const q=($('#talk-text')||{}).value||'';if(!q.trim()){toast('Say or type what you need');return}
+    const data={today:today(),services:svcList(),clients:[...clients.values()].map(c=>c.name),records:[...invoices.values()].map(v=>{const c=calc(v);return{number:v.number,kind:isQ(v)?'quote':'invoice',client:cname(v.clientId),date:v.issue,status:isQ(v)?QSTL[qstat(v)]:STL[c.st],total:c.total,balance:c.bal,paid:c.paid}})};
+    return busy(t,'Thinking…',async()=>{const txt=await askAI('command',q,data);let plan;try{plan=JSON.parse(txt.replace(/^```(json)?|```$/g,''))}catch(e){throw new Error('I could not understand that — try again')}showPlan(plan)})}
+  if(a==='talk-confirm')return runPlan();
+  if(a==='talk-cancel'){PLAN=null;$('#talk-out').innerHTML='';return}
   if(a==='export-inv')return exportInv();
   if(a==='export-pay')return exportPay();
   if(a==='backup')return backup();
