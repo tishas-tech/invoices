@@ -188,7 +188,7 @@ pre.msg{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);b
 <div id="toast" role="status"></div>
 
 <script src="config.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
 <script src="letterhead.js"></script>
 <script>
 {
@@ -344,7 +344,7 @@ function go(view,extra){ui={...ui,view,...(extra||{})};render();window.scrollTo(
 function vOverview(){
   const A=allInv();
   if(!A.length)return`<div class="head"><h1>Get paid, keep track</h1></div>
-  <p class="mute" style="max-width:640px;margin:0">Make an invoice, send it to your client on WhatsApp or by email, then record each payment as it comes in. Everything you enter is saved to your Claude account, so it is the same on your iPhone and your Mac.</p>
+  <p class="mute" style="max-width:640px;margin:0">Make an invoice, send it to your client on WhatsApp or by email, then record each payment as it comes in. Sign in with the same email on your iPhone and your Mac and you will see the same invoices on both.</p>
   <div class="steps">
    <div class="step"><span class="num">1</span><b>Add your business details</b><span class="mute">Name, phone, and how clients pay you. These print on every invoice.</span><button class="btn" data-act="nav" data-v="settings">Open settings</button></div>
    <div class="step"><span class="num">2</span><b>Add a client</b><span class="mute">Save their WhatsApp number and email once.</span><button class="btn" data-act="add-client">Add client</button></div>

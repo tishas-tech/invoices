@@ -1,6 +1,5 @@
-// Fill these in with your own Supabase project's details
-// (Supabase dashboard → Project Settings → API).
+// Your Supabase project (publishable key is safe to be public; data is locked to your login by row-level security).
 window.APP_CONFIG = {
-  url: "",   // e.g. "https://abcdefgh.supabase.co"
-  key: ""    // the publishable / anon key (safe to be public; your data is locked to your login)
+  url: "https://qrhvwogtnrcghghcpqye.supabase.co",
+  key: "sb_publishable_m7xUsLs-ohbsmwWaz30vTg_SAIOLIQp"
 };
