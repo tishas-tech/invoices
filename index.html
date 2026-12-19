@@ -58,6 +58,7 @@ pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
     <button data-act="nav" data-v="overview" class="on">Overview</button>
     <button data-act="nav" data-v="invoices">Invoices</button>
     <button data-act="nav" data-v="quotes">Quotes</button>
+    <button data-act="nav" data-v="receipts">Receipts</button>
     <button data-act="nav" data-v="clients">Clients</button>
     <button data-act="nav" data-v="payments">Payments</button>
     <button data-act="nav" data-v="settings">Settings</button>
@@ -258,6 +259,9 @@ function calc(v){
 const STL={paid:'Paid',overdue:'Overdue',partial:'Part paid',sent:'Sent',draft:'Not sent'};
 const badge=st=>`<span class="st ${st}">${STL[st]}</span>`;
 const cname=id=>(clients.get(id)||{}).name||'No client';
+function nextRNo(){let m=0;for(const v of invoices.values()){const n=parseInt((String(v.receiptNo||'').match(/(\d+)\s*$/)||[])[1]||0,10);if(n>m)m=n}return'REC-'+String(m+1).padStart(4,'0')}
+const allR=()=>[...invoices.values()].filter(v=>!isQ(v)&&v.receiptNo).map(v=>({v,c:calc(v)})).filter(x=>x.c.st==='paid').sort((a,b)=>(b.v.receiptDate||'').localeCompare(a.v.receiptDate||'')||String(b.v.receiptNo).localeCompare(String(a.v.receiptNo)));
+const lastPay=v=>(v.payments||[]).slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'')).pop();
 function nextQNo(){let m=0;for(const v of invoices.values()){if(!isQ(v))continue;const n=parseInt((String(v.number||'').match(/(\d+)\s*$/)||[])[1]||0,10);if(n>m)m=n}return'QUO-'+String(m+1).padStart(4,'0')}
 function nextNo(){let m=0;for(const v of invoices.values()){if(isQ(v))continue;const n=parseInt((String(v.number||'').match(/(\d+)\s*$/)||[])[1]||0,10);if(n>m)m=n}return(S.prefix||'')+String(m+1).padStart(4,'0')}
 const isQ=v=>v&&v.kind==='quote';
@@ -411,27 +415,29 @@ function renderList(){
   </tbody></table>`;
 }
 
-function paper(v){
+function paper(v,r){
   const c=calc(v),cl=clients.get(v.clientId)||{};
+  const T=r?'RECEIPT':isQ(v)?'QUOTATION':'INVOICE',TO=r?'RECEIVED FROM':'BILL TO';
+  const RB=r?`No. <b>${esc(v.receiptNo)}</b><br>Date ${fd(v.receiptDate)}<br>For invoice ${esc(v.number)}`:'';
   const ci=[esc(cl.phone),esc(cl.email),br(cl.address)].filter(Boolean).join('<br>');
   const bi=br(S.bizAddr)+(S.bizPhone?(S.bizAddr?'<br>':'')+esc(S.bizPhone):'')+(S.bizEmail?'<br>'+esc(S.bizEmail):'');
   if(useLH()){const L=window.LETTERHEAD;return`<article class="paper lhp">
   <div class="lhtop" style="background-image:url('${L.top}')"><img src="${L.lh}" alt="${esc(S.bizName||'Letterhead')}">
-  <div class="lhrow"><div class="bill" style="margin:0"><small>BILL TO</small><b>${esc(cl.name||'—')}</b><div>${ci}</div></div>
-  <div class="pr"><div class="pt">${isQ(v)?'QUOTATION':'INVOICE'}</div><p>No. <b>${esc(v.number)}</b><br>Date ${fd(v.issue)}<br>${isQ(v)?'Valid until':'Due'} ${fd(v.due)}</p></div></div></div>
-  <div class="lhbody">${body(v,c)}</div>
+  <div class="lhrow"><div class="bill" style="margin:0"><small>${TO}</small><b>${esc(cl.name||'—')}</b><div>${ci}</div></div>
+  <div class="pr"><div class="pt">${T}</div><p>${RB||`No. <b>${esc(v.number)}</b><br>Date ${fd(v.issue)}<br>${isQ(v)?'Valid until':'Due'} ${fd(v.due)}`}</p></div></div></div>
+  <div class="lhbody">${body(v,c,r)}</div>
   <img class="lhbot" src="${L.bot}" alt="">
   ${c.st==='paid'?'<div class="stamp">PAID</div>':''}</article>`}
   return`<article class="paper">
   <div class="ph"><div><h2 class="pb">${esc(S.bizName||'Your business name')}</h2><p class="pm">${bi||'<span style="color:#e8251a">Add your details in Settings</span>'}</p></div>
-  <div class="pr"><div class="pt">${isQ(v)?'QUOTATION':'INVOICE'}</div><p>No. <b>${esc(v.number)}</b><br>Issued ${fd(v.issue)}<br>${isQ(v)?'Valid until':'Due'} ${fd(v.due)}</p></div></div>
-  <div class="bill"><small>Bill to</small><b>${esc(cl.name||'—')}</b><div style="color:#4b545c">${ci}</div></div>
-  ${body(v,c)}
+  <div class="pr"><div class="pt">${T}</div><p>${RB||`No. <b>${esc(v.number)}</b><br>Issued ${fd(v.issue)}<br>${isQ(v)?'Valid until':'Due'} ${fd(v.due)}`}</p></div></div>
+  <div class="bill"><small>${r?'Received from':'Bill to'}</small><b>${esc(cl.name||'—')}</b><div style="color:#4b545c">${ci}</div></div>
+  ${body(v,c,r)}
   ${c.st==='paid'?'<div class="stamp">PAID</div>':''}
   </article>`;
 }
 const useLH=()=>!!window.LETTERHEAD&&S.letterhead!==false;
-function body(v,c){
+function body(v,c,r){
   return`<table><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Amount</th></tr></thead><tbody>
   ${(v.items||[]).map(i=>`<tr><td>${br(i.d)}</td><td class="r">${esc(i.q)}</td><td class="r">${money(i.p)}</td><td class="r">${money((+i.q||0)*(+i.p||0))}</td></tr>`).join('')}
   </tbody></table>
@@ -440,9 +446,10 @@ function body(v,c){
     ${c.disc?`<div><span>Discount</span><span>-${money(c.disc)}</span></div>`:''}
     ${+v.taxRate?`<div><span>${esc(S.taxLabel||'Tax')} ${esc(v.taxRate)}%</span><span>${money(c.tax)}</span></div>`:''}
     <div class="big"><span>${isQ(v)?'Quoted total':'Total'}</span><span>${money(c.total)}</span></div>
-    ${c.paid?`<div><span>Paid</span><span>-${money(c.paid)}</span></div><div class="due"><span>Balance due</span><span>${money(c.bal)}</span></div>`:''}
+    ${c.paid?`<div><span>Paid</span><span>-${money(c.paid)}</span></div><div class="${c.bal>0?'due':'big'}"><span>${c.bal>0?'Balance due':'Balance'}</span><span>${money(c.bal)}</span></div>`:''}
   </div>
-  ${S.payInfo&&!isQ(v)?`<div class="pay"><small>How to pay</small><p>${br(S.payInfo)}</p></div>`:''}
+  ${r?`<div class="pay"><small>PAYMENTS RECEIVED</small><table style="margin-top:6px"><tbody>${(v.payments||[]).slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map(p=>`<tr><td style="background:none">${fd(p.date)}</td><td style="background:none">${esc(p.method||'')}${p.note?' · '+esc(p.note):''}</td><td class="r" style="background:none"><b>${money(p.amount)}</b></td></tr>`).join('')}</tbody></table><p style="margin:8px 0 0;font-weight:700;color:#1E497C">Paid in full — thank you!</p></div>`:''}
+  ${S.payInfo&&!isQ(v)&&!r?`<div class="pay"><small>How to pay</small><p>${br(S.payInfo)}</p></div>`:''}
   ${v.notes?`<p style="margin-top:18px">${br(v.notes)}</p>`:''}
   ${S.footer?`<p class="foot">${esc(S.footer)}</p>`:''}`;
 }
@@ -461,7 +468,7 @@ function message(v,type){
     return L.join('\n').replace(/\n{3,}/g,'\n\n').trim();
   }
   if(type==='receipt'){
-    L=[`Hi ${first},`,'',`Thank you! Payment received for invoice ${v.number}.`,`Amount received: ${money(c.paid)}`,c.bal>0?`Balance remaining: ${money(c.bal)}`:'This invoice is now paid in full.'];
+    L=[`Hi ${first},`,'',v.receiptNo&&c.bal<=0?`Thank you! Here is receipt ${v.receiptNo} for invoice ${v.number}.`:`Thank you! Payment received for invoice ${v.number}.`,`Amount received: ${money(c.paid)}`,c.bal>0?`Balance remaining: ${money(c.bal)}`:'This invoice is now paid in full.'];
   }else if(type==='reminder'){
     L=[`Hi ${first},`,'',`This is a friendly reminder that invoice ${v.number} ${v.due<today()?'was due on':'is due on'} ${fd(v.due)}.`,`Balance due: ${money(c.bal)}`];
   }else{
@@ -499,7 +506,7 @@ function vInvoice(){
         <div class="kv"><span>Total</span><b>${money(c.total)}</b></div>
         <div class="kv"><span>Received</span><b>${money(c.paid)}</b></div>
         <div class="kv"><span>Balance</span><b class="num big2" style="${c.bal>0?'color:var(--redt)':''}">${money(c.bal)}</b></div>
-        ${c.bal>0?`<button class="btn red" data-act="pay">Record a payment</button>`:''}
+        ${c.bal>0?`<button class="btn red" data-act="pay">Record a payment</button>`:v.receiptNo?`<button class="btn red" data-act="open-receipt" data-id="${esc(v.id)}">View receipt ${esc(v.receiptNo)}</button>`:c.total>0?`<button class="btn red" data-act="make-receipt">Create receipt</button>`:''}
       </div>
       <div class="box">
         <h3>Send to client</h3>
@@ -568,6 +575,47 @@ function vQuotes(){
   ${A.length?`<table class="stack"><thead><tr><th>Quote</th><th>Client</th><th>Date</th><th>Valid until</th><th class="r">Total</th><th>Status</th></tr></thead><tbody>
   ${A.map(x=>`<tr class="click" data-act="open-inv" data-id="${esc(x.v.id)}"><td><b>${esc(x.v.number)}</b></td><td>${esc(cname(x.v.clientId))}</td><td>${fd(x.v.issue)}</td><td>${fd(x.v.due)}</td><td class="r"><b>${money(x.c.total)}</b></td><td>${qbadge(x.qs)}</td></tr>`).join('')}
   </tbody></table>`:`<div class="empty">${allQ().length?'No quotes match.':'No quotations yet. Tap “New quote” to price up a job before the client agrees.'}</div>`}`;
+}
+function vReceipts(){
+  const A=allR();
+  const tot=A.reduce((a,x)=>a+x.c.paid,0);
+  return`<div class="head"><h1>Receipts</h1></div>
+  <p class="mute" style="margin:-6px 0 14px">A receipt is created automatically when an invoice is paid in full. ${A.length} receipt${A.length===1?'':'s'} · ${money(tot)} received.</p>
+  ${A.length?`<table class="stack"><thead><tr><th>Receipt</th><th>Client</th><th>Invoice</th><th>Date</th><th class="r">Amount</th><th>Sent</th></tr></thead><tbody>
+  ${A.map(x=>`<tr class="click" data-act="open-receipt" data-id="${esc(x.v.id)}"><td><b>${esc(x.v.receiptNo)}</b></td><td>${esc(cname(x.v.clientId))}</td><td>${esc(x.v.number)}</td><td>${fd(x.v.receiptDate)}</td><td class="r"><b>${money(x.c.paid)}</b></td><td>${x.v.receiptSentAt?`<span class="st paid">Sent</span>`:`<span class="st draft">Not sent</span>`}</td></tr>`).join('')}
+  </tbody></table>`:`<div class="empty">No receipts yet. When you record the payment that clears an invoice, its receipt appears here, ready to send.</div>`}`;
+}
+function vReceipt(){
+  const v=invoices.get(ui.inv);if(!v||!v.receiptNo)return vReceipts();
+  const c=calc(v),cl=clients.get(v.clientId)||{};
+  const text=message(v,'receipt');
+  const wa=`https://wa.me/${waNum(cl.phone)}?text=${encodeURIComponent(text)}`;
+  const mail=`mailto:${encodeURIComponent(cl.email||'')}?subject=${encodeURIComponent(`Receipt ${v.receiptNo} — invoice ${v.number}`+(S.bizName?' from '+S.bizName:''))}&body=${encodeURIComponent(text)}`;
+  const lp=lastPay(v)||{};
+  return`<div class="head"><div><button class="btn ghost sm" data-act="nav" data-v="receipts">← Receipts</button><h1 style="margin-top:6px">${esc(v.receiptNo)} ${c.st==='paid'?'<span class="st paid">Paid in full</span>':'<span class="st overdue">No longer fully paid</span>'}</h1><p class="mute" style="margin:6px 0 0">${esc(cl.name||'No client')} · for invoice ${esc(v.number)}</p></div>
+  <div class="btns"><button class="btn" data-act="open-inv" data-id="${esc(v.id)}">Open invoice ${esc(v.number)}</button></div></div>
+  ${c.st!=='paid'?`<p class="note">A payment on ${esc(v.number)} was removed, so this receipt no longer applies. Record the payment again to bring it back.</p>`:''}
+  <div class="iv">
+    <div>${paper(v,true)}</div>
+    <div class="side">
+      <div class="box">
+        <div class="kv"><span>Amount received</span><b class="num big2">${money(c.paid)}</b></div>
+        <div class="kv"><span>Received</span><b>${fd(v.receiptDate)}${lp.method?' · '+esc(lp.method):''}</b></div>
+      </div>
+      <div class="box">
+        <h3>Send receipt</h3>
+        <pre class="msg">${esc(text)}</pre>
+        <div class="btns">
+          <a class="btn wa" href="${esc(wa)}" target="_blank" rel="noopener" data-act="r-sent">WhatsApp</a>
+          <a class="btn" href="${esc(mail)}" data-act="r-sent">Email</a>
+          <button class="btn" data-act="copy-msg">Copy message</button>
+          <button class="btn" data-act="pdf-r">${navigator.canShare?'Share PDF':'Download PDF'}</button>
+        </div>
+        <p class="to">To: ${cl.phone?'WhatsApp '+esc(cl.phone):'no phone saved'}${cl.email?' · '+esc(cl.email):' · no email saved'}</p>
+        ${v.receiptSentAt?`<p class="to" style="margin:0">Receipt sent ${fd(v.receiptSentAt)}</p>`:`<button class="btn sm" data-act="r-mark-sent">Mark as sent</button>`}
+      </div>
+    </div>
+  </div>`;
 }
 function newQuote(clientId){const d=newDraft(clientId);d.kind='quote';d.number=nextQNo();d.due=addDays(today(),30);return d}
 function newDraft(clientId){return{id:uid(),number:nextNo(),clientId:clientId||'',issue:today(),due:addDays(today(),+S.terms||14),items:[{d:'',q:1,p:''}],discount:0,taxRate:+S.taxRate||0,notes:'',payments:[],created:Date.now(),isNew:true}}
@@ -667,7 +715,10 @@ function payModal(v){
   $('#pf').onsubmit=async e=>{e.preventDefault();const amt=r2($('#pm-amt').value);if(!(amt>0)){toast('Enter an amount');return}
     const o=JSON.parse(JSON.stringify(v));o.payments=[...(o.payments||[]),{id:uid(),amount:amt,date:$('#pm-date').value||today(),method:$('#pm-method').value,note:$('#pm-note').value.trim()}];
     if(!o.sentAt)o.sentAt=today();o.updated=Date.now();
-    closeModal();ui.msg='receipt';await put('invoices',o);render();toast('Payment recorded — you can send a receipt now')};
+    let made=false;if(calc(o).bal<=0&&!o.receiptNo){o.receiptNo=nextRNo();o.receiptDate=$('#pm-date').value||today();made=true}else if(calc(o).bal<=0&&o.receiptNo){o.receiptDate=$('#pm-date').value||today()}
+    closeModal();ui.msg='receipt';await put('invoices',o);
+    if(calc(o).bal<=0){toast(made?`Paid in full — receipt ${o.receiptNo} created, ready to send`:'Paid in full');go('receipt',{inv:o.id,msg:'receipt'})}
+    else{render();toast('Payment recorded — you can send a receipt now')}};
 }
 
 function vPayments(){
@@ -702,10 +753,10 @@ function vSettings(){
 }
 
 /* ---------- render ---------- */
-const VIEWS={overview:vOverview,quotes:vQuotes,invoices:vInvoices,invoice:vInvoice,edit:vEdit,clients:vClients,payments:vPayments,settings:vSettings};
+const VIEWS={overview:vOverview,quotes:vQuotes,receipts:vReceipts,receipt:vReceipt,invoices:vInvoices,invoice:vInvoice,edit:vEdit,clients:vClients,payments:vPayments,settings:vSettings};
 function render(){
   const cur0=ui.view==='edit'?ui.draft:invoices.get(ui.inv);
-  const tab=ui.view==='invoice'||ui.view==='edit'?(isQ(cur0)?'quotes':'invoices'):ui.view;
+  const tab=ui.view==='receipt'?'receipts':ui.view==='invoice'||ui.view==='edit'?(isQ(cur0)?'quotes':'invoices'):ui.view;
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===tab));
   const m=$('#main');
   if(mode==='loading'){m.innerHTML='<p class="load">Loading your invoices…</p>';return}
@@ -738,7 +789,7 @@ function exportPay(){const P=allPays();save('payments.csv',new Blob([csv([['Date
 function backup(){save('invoice-desk-backup-'+today()+'.json',new Blob([JSON.stringify({settings:S,clients:[...clients.values()],invoices:[...invoices.values()]},null,2)],{type:'application/json'}))}
 let jsReady;
 function loadPdfLib(){return jsReady||(jsReady=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';s.onload=ok;s.onerror=()=>{jsReady=null;no()};document.head.appendChild(s)}))}
-async function makePdf(v){
+async function makePdf(v,r){
   toast('Preparing PDF…');
   try{await loadPdfLib()}catch(e){toast('Could not load the PDF maker — check your connection');return}
   const{jsPDF}=window.jspdf;const doc=new jsPDF({unit:'pt',format:'letter'});
@@ -751,21 +802,21 @@ async function makePdf(v){
     doc.addImage(window.LETTERHEAD.top,'PNG',0,0,612,330);
     doc.addImage(window.LETTERHEAD.lh,'JPEG',M,34,R-M,(R-M)*267/1200);
     y=34+(R-M)*267/1200+34;
-    doc.setFont('times','bold');doc.setFontSize(24);doc.setTextColor(...NAVY);doc.text(isQ(v)?'QUOTATION':'INVOICE',R,y,{align:'right'});
+    doc.setFont('times','bold');doc.setFontSize(24);doc.setTextColor(...NAVY);doc.text(r?'RECEIPT':isQ(v)?'QUOTATION':'INVOICE',R,y,{align:'right'});
     doc.setFont('times','normal');doc.setFontSize(11);doc.setTextColor(11,29,51);
-    let ry=y+18;[`No. ${v.number}`,`Date ${fd(v.issue)}`,`${isQ(v)?'Valid until':'Due'} ${fd(v.due)}`].forEach(t=>{doc.text(t,R,ry,{align:'right'});ry+=14});
-    doc.setFont('times','bold');doc.setFontSize(10);doc.setTextColor(...NAVY);doc.text('BILL TO',M,y-4);doc.setTextColor(11,29,51);
+    let ry=y+18;(r?[`No. ${v.receiptNo}`,`Date ${fd(v.receiptDate)}`,`For invoice ${v.number}`]:[`No. ${v.number}`,`Date ${fd(v.issue)}`,`${isQ(v)?'Valid until':'Due'} ${fd(v.due)}`]).forEach(t=>{doc.text(t,R,ry,{align:'right'});ry+=14});
+    doc.setFont('times','bold');doc.setFontSize(10);doc.setTextColor(...NAVY);doc.text(r?'RECEIVED FROM':'BILL TO',M,y-4);doc.setTextColor(11,29,51);
     let ly=y+12;doc.setFontSize(13);doc.text(cl.name||'',M,ly);doc.setFont('times','normal');doc.setFontSize(11);
     [cl.phone,cl.email,...nl(cl.address)].filter(Boolean).forEach(t=>{ly+=14;doc.text(t,M,ly)});
     y=Math.max(ly,ry,300)+34;
   }else{
   doc.setFont('helvetica','bold');doc.setFontSize(18);doc.text(S.bizName||'Invoice',M,y);
-  doc.setFontSize(26);doc.setTextColor(...NAVY);doc.text(isQ(v)?'QUOTATION':'INVOICE',R,y,{align:'right'});doc.setTextColor(17,17,17);
+  doc.setFontSize(26);doc.setTextColor(...NAVY);doc.text(r?'RECEIPT':isQ(v)?'QUOTATION':'INVOICE',R,y,{align:'right'});doc.setTextColor(17,17,17);
   doc.setFont('helvetica','normal');doc.setFontSize(10);
   let ly=y+18;[...nl(S.bizAddr),S.bizPhone,S.bizEmail].filter(Boolean).forEach(t=>{doc.text(t,M,ly);ly+=13});
-  let ry=y+18;[`No. ${v.number}`,`Issued ${fd(v.issue)}`,`${isQ(v)?'Valid until':'Due'} ${fd(v.due)}`].forEach(t=>{doc.text(t,R,ry,{align:'right'});ry+=13});
+  let ry=y+18;(r?[`No. ${v.receiptNo}`,`Date ${fd(v.receiptDate)}`,`For invoice ${v.number}`]:[`No. ${v.number}`,`Issued ${fd(v.issue)}`,`${isQ(v)?'Valid until':'Due'} ${fd(v.due)}`]).forEach(t=>{doc.text(t,R,ry,{align:'right'});ry+=13});
   y=Math.max(ly,ry)+22;
-  doc.setFont('helvetica','bold');doc.setFontSize(9);doc.setTextColor(...NAVY);doc.text('BILL TO',M,y);doc.setTextColor(17,17,17);
+  doc.setFont('helvetica','bold');doc.setFontSize(9);doc.setTextColor(...NAVY);doc.text(r?'RECEIVED FROM':'BILL TO',M,y);doc.setTextColor(17,17,17);
   y+=15;doc.setFontSize(12);doc.text(cl.name||'',M,y);doc.setFont('helvetica','normal');doc.setFontSize(10);
   [cl.phone,cl.email,...nl(cl.address)].filter(Boolean).forEach(t=>{y+=13;doc.text(t,M,y)});
   y+=26;}
@@ -784,15 +835,16 @@ async function makePdf(v){
   if(+v.taxRate)tl(`${S.taxLabel||'Tax'} ${v.taxRate}%`,money(c.tax));
   doc.setDrawColor(...NAVY);doc.setLineWidth(1.5);doc.line(380,y-9,R,y-9);doc.setLineWidth(.5);y+=4;
   tl(isQ(v)?'Quoted total':'Total',money(c.total),true);
-  if(c.paid){tl('Paid','-'+money(c.paid));tl('Balance due',money(c.bal),true,c.bal>0)}
+  if(c.paid){tl('Paid','-'+money(c.paid));tl(c.bal>0?'Balance due':'Balance',money(c.bal),true,c.bal>0)}
   if(c.st==='paid'&&!isQ(v)){doc.setFont('helvetica','bold');doc.setFontSize(40);doc.setTextColor(200,205,210);doc.text('PAID',M,y-10);doc.setTextColor(17,17,17)}
-  const block=(title,text)=>{const ls=doc.splitTextToSize(text,R-M-20);if(y+ls.length*13+40>BOT+20)brk();y+=18;doc.setFillColor(238,246,244);doc.rect(M,y-14,R-M,ls.length*13+30,'F');doc.setFont('helvetica','bold');doc.setFontSize(9);doc.setTextColor(...NAVY);doc.text(title,M+10,y);doc.setTextColor(17,17,17);doc.setFont(BF,'normal');doc.setFontSize(10);doc.text(ls,M+10,y+15);y+=ls.length*13+24};
-  if(S.payInfo&&!isQ(v))block('HOW TO PAY',S.payInfo);
+  const block=(title,text)=>{doc.setFont(BF,'normal');doc.setFontSize(10);const ls=doc.splitTextToSize(text,R-M-20);if(y+ls.length*13+40>BOT+20)brk();y+=18;doc.setFillColor(238,246,244);doc.rect(M,y-14,R-M,ls.length*13+30,'F');doc.setFont('helvetica','bold');doc.setFontSize(9);doc.setTextColor(...NAVY);doc.text(title,M+10,y);doc.setTextColor(17,17,17);doc.setFont(BF,'normal');doc.setFontSize(10);doc.text(ls,M+10,y+15);y+=ls.length*13+24};
+  if(r)block('PAYMENTS RECEIVED',(v.payments||[]).slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map(p=>`${fd(p.date)}  ·  ${p.method||''}${p.note?' ('+p.note+')':''}  ·  ${money(p.amount)}`).join('\n')+'\nPaid in full — thank you!');
+  if(S.payInfo&&!isQ(v)&&!r)block('HOW TO PAY',S.payInfo);
   if(isQ(v))block('VALID UNTIL',`This quotation is valid until ${fd(v.due)}. Prices are in ${(S.currency||'TTD').toUpperCase()}.`);
   if(v.notes)block('NOTES',v.notes);
   if(S.footer){if(y>BOT+10)brk();doc.setFont(BF,'italic');doc.setFontSize(11);doc.setTextColor(...NAVY);doc.text(S.footer,W/2,Math.max(y+28,LH?660:760),{align:'center'})}
   foot();
-  await save(safe(`${v.number} ${cl.name||''}`)+'.pdf',doc.output('blob'),true);
+  await save(safe(`${r?v.receiptNo:v.number} ${cl.name||''}`)+'.pdf',doc.output('blob'),true);
 }
 
 /* ---------- events ---------- */
@@ -824,6 +876,11 @@ document.addEventListener('click',async e=>{
   if(a==='sent'&&cur){if(!cur.sentAt){const o={...cur,sentAt:today()};setTimeout(async()=>{await put('invoices',o);render()},600)}return}
   if(a==='copy-msg'&&cur){const txt=message(cur,isQ(cur)?'quote':(ui.msg||defMsg(calc(cur))));try{await navigator.clipboard.writeText(txt);toast('Message copied — paste it into WhatsApp or email')}catch(err){toast('Copy was blocked — select the message text and copy it')}return}
   if(a==='pdf'&&cur)return makePdf(cur);
+  if(a==='pdf-r'&&cur)return makePdf(cur,true);
+  if(a==='open-receipt')return go('receipt',{inv:id,msg:'receipt'});
+  if(a==='make-receipt'&&cur){const lp=lastPay(cur)||{};const o={...cur,receiptNo:nextRNo(),receiptDate:lp.date||today()};await put('invoices',o);toast(`Receipt ${o.receiptNo} created`);return go('receipt',{inv:o.id,msg:'receipt'})}
+  if(a==='r-mark-sent'&&cur){await put('invoices',{...cur,receiptSentAt:today()});render();return}
+  if(a==='r-sent'&&cur){if(!cur.receiptSentAt){const o={...cur,receiptSentAt:today()};setTimeout(async()=>{await put('invoices',o);render()},600)}return}
   if(a==='filter'){ui.filter=t.dataset.f;document.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c.dataset.f===ui.filter));return renderList()}
   if(a==='add-client')return clientModal(null,()=>{if(ui.view==='clients'||ui.view==='overview')render()});
   if(a==='edit-client')return clientModal(id);
